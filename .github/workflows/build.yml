@@ -17,7 +17,7 @@ jobs:
       - name: Prepare project
         run: |
           npm init -y
-          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 pdfjs-dist@3.11.174 mammoth@1.6.0 xlsx@0.18.5 jszip@3.10.1
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/app@6 pdfjs-dist@3.11.174 mammoth@1.6.0 xlsx@0.18.5 jszip@3.10.1
           mkdir -p www/lib
           cp "$(ls index*.html | head -1)" www/index.html
           cp node_modules/pdfjs-dist/build/pdf.min.js node_modules/pdfjs-dist/build/pdf.worker.min.js www/lib/
@@ -26,9 +26,21 @@ jobs:
           cp node_modules/jszip/dist/jszip.min.js www/lib/
           echo '{"appId":"com.ankit.fileviewer","appName":"File Dekho","webDir":"www"}' > capacitor.config.json
       - run: npx cap add android
+      - name: Open-with support
+        run: |
+          python3 - <<'PY'
+          p='android/app/src/main/AndroidManifest.xml'
+          s=open(p).read()
+          mimes=['application/pdf','application/vnd.openxmlformats-officedocument.wordprocessingml.document','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','application/vnd.openxmlformats-officedocument.presentationml.presentation','application/vnd.ms-excel','text/csv','text/comma-separated-values','image/*']
+          f='<intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><data android:scheme="content"/><data android:scheme="file"/>'+''.join('<data android:mimeType="%s"/>'%m for m in mimes)+'</intent-filter>'
+          assert '</activity>' in s
+          s=s.replace('</activity>',f+'</activity>',1)
+          open(p,'w').write(s)
+          PY
       - run: npx cap sync android
       - run: chmod +x android/gradlew && cd android && ./gradlew assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: file-viewer-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          
