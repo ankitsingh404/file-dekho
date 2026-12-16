@@ -71,20 +71,48 @@ input.onchange=async()=>{
   const f=input.files[0]; if(!f) return;
   $('title').textContent=f.name; $('drop').classList.add('hide');
   view.innerHTML='<p class="note">Khul raha hai…</p>';
-  const ext=f.name.split('.').pop().toLowerCase();
-  try{
-    const buf=await f.arrayBuffer();
-    if(ext==='pdf') await showPdf(buf);
-    else if(ext==='docx') await showDocx(buf);
-    else if(['xlsx','xls','csv'].includes(ext)) showSheet(buf);
-    else if(ext==='pptx') await showPptx(buf);
-    else if(['txt','md','json','log','xml','html','htm'].includes(ext)){view.innerHTML='';const p=document.createElement('pre');p.className='doc';p.style.whiteSpace='pre-wrap';p.textContent=new TextDecoder().decode(buf);view.appendChild(p)}
-    else if(['png','jpg','jpeg','gif','webp','svg','bmp'].includes(ext)){view.innerHTML='';const im=document.createElement('img');im.src=URL.createObjectURL(f);im.style.cssText='max-width:100%;display:block;margin:0 auto;border-radius:8px';view.appendChild(im)}
-    else if(ext==='doc'||ext==='ppt') view.innerHTML='<p class="err">Ye purana format hai. Isko pehle .docx ya .pptx mein save karo.</p>';
-    else view.innerHTML='<p class="err">Ye format support nahi hai.</p>';
-  }catch(e){view.innerHTML='<p class="err">File nahi khul payi: '+(e.message||e)+'</p>'}
+  try{await openBuf(await f.arrayBuffer(),f.name)}catch(e){view.innerHTML='<p class="err">File nahi khul payi: '+(e.message||e)+'</p>'}
   input.value='';
 };
+async function sniff(buf){
+  const h=[...new Uint8Array(buf.slice(0,8))].map(b=>b.toString(16).padStart(2,'0')).join('');
+  if(h.startsWith('25504446')) return 'pdf';
+  if(h.startsWith('504b0304')){const z=await JSZip.loadAsync(buf);
+    if(z.file('word/document.xml')) return 'docx'; if(z.file('xl/workbook.xml')) return 'xlsx'; if(z.file('ppt/presentation.xml')) return 'pptx'; return 'zip'}
+  if(h.startsWith('d0cf11e0')) return 'xls';
+  if(h.startsWith('89504e47')) return 'png'; if(h.startsWith('ffd8ff')) return 'jpg';
+  if(h.startsWith('47494638')) return 'gif'; if(h.startsWith('52494646')) return 'webp';
+  return 'csv';
+}
+async function openBuf(buf,name){
+  let ext=(name.split('.').pop()||'').toLowerCase();
+  const known=['pdf','docx','xlsx','xls','csv','pptx','txt','md','json','log','xml','html','htm','png','jpg','jpeg','gif','webp','svg','bmp'];
+  if(ext==='doc'||ext==='ppt'){view.innerHTML='<p class="err">Ye purana format hai. Isko pehle .docx ya .pptx mein save karo.</p>';return}
+  if(!known.includes(ext)) ext=await sniff(buf);
+  if(ext==='pdf') await showPdf(buf);
+  else if(ext==='docx') await showDocx(buf);
+  else if(['xlsx','xls','csv'].includes(ext)) showSheet(buf);
+  else if(ext==='pptx') await showPptx(buf);
+  else if(['txt','md','json','log','xml','html','htm'].includes(ext)){view.innerHTML='';const p=document.createElement('pre');p.className='doc';p.style.whiteSpace='pre-wrap';p.textContent=new TextDecoder().decode(buf);view.appendChild(p)}
+  else if(['png','jpg','jpeg','gif','webp','svg','bmp'].includes(ext)){view.innerHTML='';const im=document.createElement('img');im.src=URL.createObjectURL(new Blob([buf],{type:'image/'+(ext==='jpg'?'jpeg':ext==='svg'?'svg+xml':ext)}));im.style.cssText='max-width:100%;display:block;margin:0 auto;border-radius:8px';view.appendChild(im)}
+  else view.innerHTML='<p class="err">Ye format support nahi hai.</p>';
+}
+(function(){
+  const C=window.Capacitor; if(!C||!C.Plugins||!C.Plugins.App) return;
+  const App=C.Plugins.App;
+  async function handle(url){
+    if(!url) return;
+    try{
+      $('drop').classList.add('hide'); view.innerHTML='<p class="note">Khul raha hai…</p>';
+      const buf=await (await fetch(C.convertFileSrc(url))).arrayBuffer();
+      const last=decodeURIComponent(url.split('?')[0].split('/').pop());
+      $('title').textContent=/\.\w{2,4}$/.test(last)?last:'File';
+      await openBuf(buf,last);
+    }catch(e){view.innerHTML='<p class="err">File nahi khul payi: '+(e.message||e)+'</p>'}
+  }
+  App.getLaunchUrl().then(r=>r&&handle(r.url)).catch(()=>{});
+  App.addListener('appUrlOpen',e=>handle(e.url));
+})();
 
 async function showPdf(buf){
   const pdf=await pdfjsLib.getDocument({data:buf}).promise;
